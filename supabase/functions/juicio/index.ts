@@ -196,10 +196,13 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   const jwt = (req.headers.get('Authorization') ?? '').replace('Bearer ', '')
   const { data: u } = await db.auth.getUser(jwt)
-  if (!u?.user) return json({ error: 'Necesitás una sesión (anónima) de Supabase' }, 401)
+  if (!u?.user) return json({ error: 'Necesitás iniciar sesión' }, 401)
 
   const { corrida_id, lote_id = null, indice = 0, control = false, caso_id = CASO_POR_DEFECTO } = await req.json().catch(() => ({}))
   if (!corrida_id) return json({ error: 'falta corrida_id' }, 400)
+  // Sólo se litiga un caso de demostración o uno propio.
+  const { data: caso } = await db.from('casos').select('owner').eq('id', caso_id).maybeSingle()
+  if (!caso || (caso.owner && caso.owner !== u.user.id)) return json({ error: 'Caso inexistente o ajeno' }, 404)
   const { error } = await db.from('corridas').insert({ id: corrida_id, user_id: u.user.id, lote_id, caso_id, indice, variante: { ...varianteDe(indice), control: !!control } })
   if (error) return json({ error: error.message }, 400)
 
