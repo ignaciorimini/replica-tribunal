@@ -2,7 +2,7 @@
 
 > Un tribunal simulado donde dos abogados de IA con estrategia secreta litigan un caso laboral ante tres jueces de IA, con un árbitro en código que tacha lo que no tiene respaldo, repetido 20 veces para ver dónde caen los veredictos.
 
-**Es un ensayo con supuestos, no una predicción.** El caso, las personas y las empresas son ficticios.
+**Es un ensayo con supuestos, no una predicción.** El caso es ficticio, construido a partir de un expediente real anonimizado (nombres, empresas, lugares, fechas y montos cambiados).
 
 Hecho en Supabase Builder Day (90 minutos).
 
@@ -27,6 +27,13 @@ navegador (sesión anónima) ──POST──▶ Edge Function `juicio`
 - **Secretos**: la tabla `estrategias` no tiene políticas para `anon` ni `authenticated` (el navegador recibe *permission denied*). Cada abogado es un rol de Postgres (`abogado_actora`, `abogado_art`) con una política RLS que sólo le deja ver su fila. La función entra con `SET LOCAL ROLE` antes de leer.
 - **Sesión**: cada visitante entra con inicio de sesión anónimo de Supabase; sólo ve sus corridas (RLS por `auth.uid()`).
 - **Variación en las 20 corridas**: orden de los alegatos, orden de los vocales e intensidad de cada perfil (protector del trabajador, estricto con la prueba, promedio).
+
+## Contra el "es lo que dice el prompt"
+
+- **Grupo de control**: 6 corridas con los mismos jueces y el mismo expediente, pero sin abogados. La diferencia entre la mediana litigada y la de control es el efecto de los alegatos.
+- **Resultado real oculto**: el desenlace real del expediente vive en una columna que la Edge Function nunca lee. Sólo la pantalla lo muestra, tapado hasta que se revela.
+- **Voto por partes**: cada juez resuelve por separado incapacidad física, descuento por condición previa, daño psíquico, ponderación o rechazo formal; el total lo suma el código.
+- **Prompts a la vista**: cada intervención guarda el prompt exacto (la estrategia secreta se reemplaza por un marcador).
 
 ## Pantallas
 

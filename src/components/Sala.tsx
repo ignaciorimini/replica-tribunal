@@ -10,8 +10,8 @@ export const NODOS: Record<string, Nodo> = {
   juez_2: { id: 'juez_2', x: 500, y: 84, ini: 'J2', nombre: 'Vocal 2', rol: '', tono: 'judge' },
   juez_3: { id: 'juez_3', x: 750, y: 104, ini: 'J3', nombre: 'Vocal 3', rol: '', tono: 'judge' },
   arbitro: { id: 'arbitro', x: 500, y: 300, ini: 'Á', nombre: 'Árbitro', rol: 'código, sin modelo', tono: 'arb' },
-  actora: { id: 'actora', x: 150, y: 448, ini: 'A', nombre: 'Abogada actora', rol: 'trabajadora', tono: 'actora' },
-  art: { id: 'art', x: 850, y: 448, ini: 'D', nombre: 'Abogado ART', rol: 'aseguradora', tono: 'art' },
+  actora: { id: 'actora', x: 150, y: 448, ini: 'A', nombre: 'Dr. A.', rol: 'por la trabajadora', tono: 'actora' },
+  art: { id: 'art', x: 850, y: 448, ini: 'D', nombre: 'Dra. D.', rol: 'por la ART', tono: 'art' },
 }
 const TRIBUNAL = { x: 500, y: 150 }
 
@@ -154,7 +154,7 @@ export function Sala({ mensajes, cursor, legajo }: { mensajes: Mensaje[]; cursor
         )}
         {!actual && (
           <div className="sala-vacia" style={pos(500, 300)}>
-            {legajo ? 'La sala está lista. Iniciá un juicio para ver alegatos, réplicas y votos en vivo.' : 'Cargando legajo…'}
+            {legajo ? 'La sala está lista. Abrí la audiencia para ver alegatos, réplicas y votos en vivo.' : 'Cargando expediente…'}
           </div>
         )}
       </div>
