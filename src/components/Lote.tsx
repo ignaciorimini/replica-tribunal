@@ -10,10 +10,10 @@ const pesos = (n: number) => `$ ${(n / 1e6).toLocaleString('es-AR', { maximumFra
 const pct = (n: number) => `${n.toLocaleString('es-AR', { maximumFractionDigits: 1 })}%`
 const mediana = (v: number[]) => { const s = [...v].sort((a, b) => a - b); const m = Math.floor(s.length / 2); return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : NaN }
 
-type Props = { legajo: Legajo | null; real: ResultadoReal | null; onAbrir: (id: string) => void; seleccion: string | null }
+type Props = { casoId: string; legajo: Legajo | null; real: ResultadoReal | null; onAbrir: (id: string) => void; seleccion: string | null }
 
-export function Lote({ legajo, real, onAbrir, seleccion }: Props) {
-  const [loteId, setLoteId] = useState<string | null>(() => localStorage.getItem('replica.lote2'))
+export function Lote({ casoId, legajo, real, onAbrir, seleccion }: Props) {
+  const [loteId, setLoteId] = useState<string | null>(() => localStorage.getItem('replica.lote.' + casoId))
   const [corridas, setCorridas] = useState<Record<string, Corrida>>({})
   const [lanzando, setLanzando] = useState(false)
   const [verReal, setVerReal] = useState(false)
@@ -38,14 +38,14 @@ export function Lote({ legajo, real, onAbrir, seleccion }: Props) {
   async function lanzar() {
     setLanzando(true)
     const nuevo = crypto.randomUUID()
-    localStorage.setItem('replica.lote2', nuevo)
+    localStorage.setItem('replica.lote.' + casoId, nuevo)
     const plan = [
       ...Array.from({ length: N }, (_, i) => ({ id: crypto.randomUUID(), indice: i, control: false })),
       ...Array.from({ length: N_CONTROL }, (_, i) => ({ id: crypto.randomUUID(), indice: N + i, control: true })),
     ]
     setCorridas(Object.fromEntries(plan.map((p) => [p.id, { id: p.id, lote_id: nuevo, indice: p.indice, estado: 'pendiente', variante: { control: p.control }, tachadas: 0, resultado: null, error: null } as Corrida])))
     setLoteId(nuevo)
-    await Promise.allSettled(plan.map((p, i) => new Promise((r) => setTimeout(r, i * 120)).then(() => lanzarCorrida(p.id, p.indice, nuevo, p.control))))
+    await Promise.allSettled(plan.map((p, i) => new Promise((r) => setTimeout(r, i * 120)).then(() => lanzarCorrida(casoId, p.id, p.indice, nuevo, p.control))))
     setLanzando(false)
   }
 
