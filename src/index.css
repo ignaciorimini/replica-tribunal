@@ -95,7 +95,7 @@ p { text-wrap: pretty; }
 .caso h3 { font: 400 21px/1.2 var(--serif); margin: 2px 0 14px; }
 .cifras { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 0 0 10px; }
 .cifras div { background: var(--paper); border-radius: 12px; padding: 10px 12px; }
-.cifras dt { font-size: 11.5px; color: var(--ink-2); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.cifras dt { font-size: 11.5px; color: var(--ink-2); display: flex; gap: 5px; align-items: center; white-space: nowrap; }
 .cifras dd { margin: 2px 0 0; font: 400 32px/1 var(--serif); }
 .link { border: 0; background: none; padding: 6px 0; color: var(--ink); text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--line); font-size: 13.5px; }
 .link:hover { text-decoration-color: var(--ink); }
