@@ -4,9 +4,16 @@
 // 2. Calcula el monto con una fórmula de demostración, visible acá abajo.
 
 export type Legajo = {
-  actora: { edad: number; ingreso_base_mensual: number }
+  // Datos para la fórmula: formato nuevo (datos_para_formula) o el del caso de demo (actora).
+  datos_para_formula?: { ibm: number; edad: number }
+  actora?: { edad: number; ingreso_base_mensual: number }
   hechos: { id: string }[]
   pruebas: { id: string }[]
+}
+
+export function datosFormula(l: Legajo) {
+  if (l.datos_para_formula) return { ibm: l.datos_para_formula.ibm, edad: l.datos_para_formula.edad }
+  return { ibm: l.actora!.ingreso_base_mensual, edad: l.actora!.edad }
 }
 
 export type RevisionCitas = {
@@ -53,6 +60,7 @@ export function mediana(valores: number[]): number {
 export function veredicto(legajo: Legajo, porcentajes: number[]) {
   const limpios = porcentajes.map((p) => Math.max(0, Math.min(100, Number(p) || 0)))
   const porcentaje = mediana(limpios)
-  const monto = montoDemostracion(legajo.actora.ingreso_base_mensual, legajo.actora.edad, porcentaje)
+  const { ibm, edad } = datosFormula(legajo)
+  const monto = montoDemostracion(ibm, edad, porcentaje)
   return { porcentaje, monto, formula: '53 × ingreso base × (65 / edad) × % incapacidad × 1,2 (fórmula de demostración)' }
 }

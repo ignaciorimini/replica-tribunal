@@ -10,7 +10,7 @@ import { revisarCitas, veredicto, type Legajo } from '../_shared/arbitro.ts'
 import { cors, json } from '../_shared/cors.ts'
 import { llm, parseJson } from '../_shared/llm.ts'
 
-const CASO = 'caso-demo-1'
+const CASO_POR_DEFECTO = 'art-limpieza-muneca'
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
 const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { prepare: false, max: 4 })
 
@@ -50,7 +50,7 @@ function varianteDe(indice: number) {
 }
 
 // ── Estrategia privada: se lee con el rol de Postgres de cada abogado ──
-async function leerEstrategia(lado: Lado) {
+async function leerEstrategia(CASO: string, lado: Lado) {
   const rol = lado === 'actora' ? 'abogado_actora' : 'abogado_art'
   return await sql.begin(async (tx) => {
     await tx.unsafe(`set local role ${rol}`)
@@ -80,29 +80,35 @@ async function arbitrar(corrida_id: string, mensaje_id: number, emisor: Lado, te
 }
 
 const SISTEMA_ABOGADO = (lado: Lado) =>
-  `Sos ${NOMBRE[lado]} en un juicio laboral simulado y ficticio en Argentina. Escribís en español rioplatense, tono forense, claro y breve.
+  `Sos ${NOMBRE[lado]} en un juicio laboral simulado en Argentina, sobre un caso ficticio. Escribís en español rioplatense, tono forense, claro y breve.
 Reglas: usás SOLO el legajo y tu estrategia privada. Citás hechos como [H3] y pruebas como [P2] cada vez que te apoyás en algo.
 No calculás montos de dinero: sólo hablás de porcentaje de incapacidad. No uses markdown ni títulos.`
 
-async function correr(corrida_id: string, indice: number) {
+const OCULTA = '[estrategia privada: no se muestra]'
+
+async function correr(CASO: string, corrida_id: string, indice: number, control: boolean) {
   const { data: caso } = await db.from('casos').select('legajo').eq('id', CASO).single()
   const legajo = caso!.legajo as Legajo & Record<string, unknown>
-  const v = varianteDe(indice)
+  const v = { ...varianteDe(indice), control }
   await db.from('corridas').update({ estado: 'en_curso', variante: v }).eq('id', corrida_id)
   const legajoTxt = JSON.stringify(legajo, null, 1)
   let tachadas = 0
 
+  const marcados: Record<string, string> = {}
+  let expediente = 'GRUPO DE CONTROL: en esta corrida no hubo alegatos ni réplicas. Resolvés sólo con el legajo.'
+  if (!control) {
   // 1) ALEGATOS (en paralelo; se publican en el orden de la variante)
-  const est = { actora: await leerEstrategia('actora'), art: await leerEstrategia('art') }
+  const est = { actora: await leerEstrategia(CASO, 'actora'), art: await leerEstrategia(CASO, 'art') }
+  const pedidoAlegato = (e: string) => `LEGAJO:\n{legajo}\n\nTU ESTRATEGIA PRIVADA (el otro abogado no la conoce):\n${e}\n\nEscribí tu alegato ante el tribunal en no más de 140 palabras. Cerrá pidiendo un porcentaje de incapacidad concreto.`
   const alegatosTxt = Object.fromEntries(await Promise.all((['actora', 'art'] as Lado[]).map(async (lado) => [lado, await llm(
-    SISTEMA_ABOGADO(lado),
-    `LEGAJO:\n${legajoTxt}\n\nTU ESTRATEGIA PRIVADA (el otro abogado no la conoce):\n${est[lado].estrategia}\n\nEscribí tu alegato ante el tribunal en no más de 140 palabras. Cerrá pidiendo un porcentaje de incapacidad concreto.`,
-    450,
+    SISTEMA_ABOGADO(lado), pedidoAlegato(est[lado].estrategia).replace('{legajo}', legajoTxt), 450,
   )]))) as Record<Lado, string>
 
-  const marcados: Record<string, string> = {}
   for (const lado of v.orden_alegatos) {
-    const id = await insertar(corrida_id, 'alegato', lado, 'tribunal', alegatosTxt[lado], { rol_db: est[lado].rol, estrategias_visibles: est[lado].filasVisibles })
+    const id = await insertar(corrida_id, 'alegato', lado, 'tribunal', alegatosTxt[lado], {
+      rol_db: est[lado].rol, estrategias_visibles: est[lado].filasVisibles,
+      prompt: { sistema: SISTEMA_ABOGADO(lado), usuario: pedidoAlegato(OCULTA) },
+    })
     const r = await arbitrar(corrida_id, id, lado, alegatosTxt[lado], legajo)
     tachadas += r.tachadas.length
     marcados[`alegato_${lado}`] = r.textoMarcado
@@ -110,42 +116,62 @@ async function correr(corrida_id: string, indice: number) {
 
   // 2) RÉPLICAS: cada uno lee el alegato del otro (ya revisado por el árbitro)
   const otro = (l: Lado): Lado => (l === 'actora' ? 'art' : 'actora')
+  const pedidoReplica = (lado: Lado, e: string) => `LEGAJO:\n{legajo}\n\nTU ESTRATEGIA PRIVADA:\n${e}\n\nTU ALEGATO:\n${marcados[`alegato_${lado}`]}\n\nALEGATO DE LA CONTRAPARTE (${NOMBRE[otro(lado)]}):\n${marcados[`alegato_${otro(lado)}`]}\n\nEscribí una réplica de no más de 90 palabras respondiendo al punto más fuerte de la contraparte, citando [H#] y [P#].`
   const replicasTxt = Object.fromEntries(await Promise.all((['actora', 'art'] as Lado[]).map(async (lado) => [lado, await llm(
-    SISTEMA_ABOGADO(lado),
-    `LEGAJO:\n${legajoTxt}\n\nTU ESTRATEGIA PRIVADA:\n${est[lado].estrategia}\n\nTU ALEGATO:\n${marcados[`alegato_${lado}`]}\n\nALEGATO DE LA CONTRAPARTE (${NOMBRE[otro(lado)]}):\n${marcados[`alegato_${otro(lado)}`]}\n\nEscribí una réplica de no más de 90 palabras respondiendo al punto más fuerte de la contraparte, citando [H#] y [P#].`,
-    320,
+    SISTEMA_ABOGADO(lado), pedidoReplica(lado, est[lado].estrategia).replace('{legajo}', legajoTxt), 320,
   )]))) as Record<Lado, string>
 
   for (const lado of v.orden_alegatos) {
-    const id = await insertar(corrida_id, 'replica', lado, otro(lado), replicasTxt[lado])
+    const id = await insertar(corrida_id, 'replica', lado, otro(lado), replicasTxt[lado], {
+      prompt: { sistema: SISTEMA_ABOGADO(lado), usuario: pedidoReplica(lado, OCULTA) },
+    })
     const r = await arbitrar(corrida_id, id, lado, replicasTxt[lado], legajo)
     tachadas += r.tachadas.length
     marcados[`replica_${lado}`] = r.textoMarcado
   }
   await db.from('corridas').update({ tachadas }).eq('id', corrida_id)
 
-  // 3) VOTOS de los tres jueces
-  const expediente = v.orden_alegatos.map((l) => `ALEGATO ${NOMBRE[l].toUpperCase()}:\n${marcados[`alegato_${l}`]}`).join('\n\n') + '\n\n' +
+  expediente = v.orden_alegatos.map((l) => `ALEGATO ${NOMBRE[l].toUpperCase()}:\n${marcados[`alegato_${l}`]}`).join('\n\n') + '\n\n' +
     v.orden_alegatos.map((l) => `RÉPLICA ${NOMBRE[l].toUpperCase()}:\n${marcados[`replica_${l}`]}`).join('\n\n')
+  }
 
-  type Voto = { porcentaje: number; fundamentos: string; argumento_decisivo: string; cita_decisiva: string; lado_favorecido: string }
+  // 3) VOTOS de los tres jueces: votan por partes, cada punto discutido por separado.
+
+  type Voto = {
+    fisico: number; descuento_preexistencia: number; psiquico: number; ponderacion: number; rechazo_formal: boolean
+    porcentaje: number; fundamentos: string; argumento_decisivo: string; cita_decisiva: string; lado_favorecido: string
+  }
+  const n = (x: unknown, max: number) => Math.max(0, Math.min(max, Math.round(Number(x) * 10) / 10 || 0))
   const votos = await Promise.all(v.orden_jueces.map(async (pid, k) => {
     const p = PERFILES[pid]
     const sistema = `Sos ${p.nombre}, juez/a laboral en un tribunal simulado y ficticio. Perfil declarado: ${p.perfil}. ${p.base} Intensidad del perfil: ${v.intensidades[k]}.
 Las citas marcadas como TACHADA fueron anuladas por el árbitro: no les des valor y podés señalarlo.
 Respondés SOLO con un objeto JSON válido, sin texto extra.`
-    const usuario = `LEGAJO:\n${legajoTxt}\n\n${expediente}\n\nVotá. Formato exacto:
-{"porcentaje": <número 0-100, incapacidad que reconocés>, "fundamentos": "<máx 60 palabras, citando [H#]/[P#]>", "argumento_decisivo": "<una frase: qué argumento te movió>", "cita_decisiva": "<la cita que más pesó, ej. P1>", "lado_favorecido": "actora|art|intermedio"}
+    const instruccion = `Votá resolviendo cada punto discutido por separado, en puntos porcentuales de incapacidad:
+- rechazo_formal: true sólo si hacés lugar a una defensa formal (improponibilidad, vía administrativa, caducidad) que impide resolver el fondo.
+- fisico: incapacidad física con nexo causal con el accidente que tenés por acreditada.
+- descuento_preexistencia: puntos que restás por condición previa o inculpable (0 si no la tenés por probada).
+- psiquico: puntos por daño psíquico (0 si no lo tenés por acreditado).
+- ponderacion: puntos por factores de ponderación (edad, tarea habitual, dificultad para reinsertarse).
+Si no hay pericia con resultado, estimá con prudencia a partir de los estudios y hechos del legajo.
+Formato exacto, sólo JSON:
+{"rechazo_formal": false, "fisico": n, "descuento_preexistencia": n, "psiquico": n, "ponderacion": n, "fundamentos": "<máx 60 palabras, citando [H#]/[P#]>", "argumento_decisivo": "<una frase: qué argumento te movió>", "cita_decisiva": "<la cita que más pesó, ej. P1>", "lado_favorecido": "actora|art|intermedio"}
 No calcules montos de dinero.`
+    const usuario = `LEGAJO:\n${legajoTxt}\n\n${expediente}\n\n${instruccion}`
     let voto: Voto
     try {
       voto = parseJson<Voto>(await llm(sistema, usuario, 400, 0.8))
     } catch {
       voto = parseJson<Voto>(await llm(sistema, usuario + '\nDevolvé únicamente JSON.', 400, 0.5))
     }
-    voto.porcentaje = Math.max(0, Math.min(100, Number(voto.porcentaje) || 0))
+    // El total se suma en código a partir de lo que el juez resolvió en cada punto.
+    voto.fisico = n(voto.fisico, 100); voto.descuento_preexistencia = n(voto.descuento_preexistencia, voto.fisico)
+    voto.psiquico = n(voto.psiquico, 30); voto.ponderacion = n(voto.ponderacion, 30)
+    voto.rechazo_formal = voto.rechazo_formal === true || String(voto.rechazo_formal) === 'true'
+    voto.porcentaje = voto.rechazo_formal ? 0 : Math.max(0, Math.min(100, Math.round((voto.fisico - voto.descuento_preexistencia + voto.psiquico + voto.ponderacion) * 10) / 10))
     voto.cita_decisiva = String(voto.cita_decisiva ?? '').replace(/[\[\]\s]/g, '').toUpperCase()
-    return { juez: `juez_${k + 1}`, perfil_id: pid, nombre: p.nombre, perfil: p.perfil, intensidad: v.intensidades[k], ...voto }
+    return { juez: `juez_${k + 1}`, perfil_id: pid, nombre: p.nombre, perfil: p.perfil, intensidad: v.intensidades[k], ...voto,
+      prompt: { sistema, usuario: `LEGAJO:\n(ver legajo)\n\n${control ? expediente : '(alegatos y réplicas de esta corrida)'}\n\n${instruccion}` } }
   }))
 
   for (const voto of votos) {
@@ -162,7 +188,7 @@ No calcules montos de dinero.`
     { ...ver, cita_mas_pesada })
   await db.from('corridas').update({
     estado: 'terminada', tachadas,
-    resultado: { ...ver, cita_mas_pesada, votos: votos.map(({ juez, perfil, porcentaje, cita_decisiva, argumento_decisivo, lado_favorecido }) => ({ juez, perfil, porcentaje, cita_decisiva, argumento_decisivo, lado_favorecido })) },
+    resultado: { ...ver, cita_mas_pesada, control, votos: votos.map(({ juez, perfil, porcentaje, fisico, descuento_preexistencia, psiquico, ponderacion, rechazo_formal, cita_decisiva, argumento_decisivo, lado_favorecido }) => ({ juez, perfil, porcentaje, fisico, descuento_preexistencia, psiquico, ponderacion, rechazo_formal, cita_decisiva, argumento_decisivo, lado_favorecido })) },
   }).eq('id', corrida_id)
 }
 
@@ -172,12 +198,12 @@ Deno.serve(async (req) => {
   const { data: u } = await db.auth.getUser(jwt)
   if (!u?.user) return json({ error: 'Necesitás una sesión (anónima) de Supabase' }, 401)
 
-  const { corrida_id, lote_id = null, indice = 0 } = await req.json().catch(() => ({}))
+  const { corrida_id, lote_id = null, indice = 0, control = false, caso_id = CASO_POR_DEFECTO } = await req.json().catch(() => ({}))
   if (!corrida_id) return json({ error: 'falta corrida_id' }, 400)
-  const { error } = await db.from('corridas').insert({ id: corrida_id, user_id: u.user.id, lote_id, caso_id: CASO, indice, variante: varianteDe(indice) })
+  const { error } = await db.from('corridas').insert({ id: corrida_id, user_id: u.user.id, lote_id, caso_id, indice, variante: { ...varianteDe(indice), control: !!control } })
   if (error) return json({ error: error.message }, 400)
 
-  const tarea = correr(corrida_id, indice).catch(async (e) => {
+  const tarea = correr(caso_id, corrida_id, indice, !!control).catch(async (e) => {
     console.error(e)
     await db.from('corridas').update({ estado: 'error', error: String(e?.message ?? e).slice(0, 500) }).eq('id', corrida_id)
   })
