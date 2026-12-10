@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import type { Legajo, Mensaje } from '../lib/types'
+import { Persona } from './Persona'
 
 // Escena de la sala en SVG. Coordenadas en un lienzo de 1000 × 560.
 const W = 1000
@@ -107,11 +108,11 @@ export function Sala({ mensajes, cursor, legajo }: { mensajes: Mensaje[]; cursor
             return (
               <g key={n.id} transform={`translate(${n.x} ${n.y})`} className={`nodo tono-${n.tono} ${activo ? 'activo' : ''} ${recibe ? 'recibe' : ''} ${rojo ? 'alarma' : ''}`}>
                 <circle r={86} fill="url(#glow)" className="nodo-glow" />
-                <circle r={n.id === 'arbitro' ? 46 : 40} className="nodo-disco" />
-                <circle r={n.id === 'arbitro' ? 54 : 47} className="nodo-anillo" />
-                <text className="nodo-ini" textAnchor="middle" dy="0.34em">{n.ini}</text>
-                <text className="nodo-nombre" textAnchor="middle" y={n.id.startsWith('juez') ? -58 : 74}>{n.nombre}</text>
-                <text className="nodo-rol" textAnchor="middle" y={n.id.startsWith('juez') ? -42 : 92}>
+                
+                <circle r={n.id === 'arbitro' ? 51 : 54} className="nodo-anillo" />
+                <Persona id={n.id} r={n.id === 'arbitro' ? 44 : 48} />
+                <text className="nodo-nombre" textAnchor="middle" y={n.id.startsWith('juez') ? -66 : 78}>{n.nombre}</text>
+                <text className="nodo-rol" textAnchor="middle" y={n.id.startsWith('juez') ? -50 : 96}>
                   {n.id.startsWith('juez') ? perfiles[n.id] ?? 'perfil declarado' : n.rol}
                 </text>
               </g>
