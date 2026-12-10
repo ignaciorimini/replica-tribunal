@@ -19,7 +19,12 @@ export async function llm(system: string, user: string, maxTokens = 600, tempera
       ? await fetch('https://api.anthropic.com/v1/messages', {
           method: 'POST',
           headers: { 'x-api-key': KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-          body: JSON.stringify({ model: MODEL, max_tokens: maxTokens, temperature, system, messages: [{ role: 'user', content: user }] }),
+          // Haiku 5.5 piensa por defecto: lo apagamos (permitido con effort ≤ high) para que todo el presupuesto sea texto.
+          body: JSON.stringify({
+            model: MODEL, max_tokens: maxTokens + 1000, system,
+            thinking: { type: 'disabled' }, output_config: { effort: 'low' },
+            messages: [{ role: 'user', content: user }],
+          }),
         })
       : await fetch(`${BASE}/chat/completions`, {
           method: 'POST',
@@ -28,9 +33,13 @@ export async function llm(system: string, user: string, maxTokens = 600, tempera
         })
     if (res.ok) {
       const j = await res.json()
-      return PROVIDER === 'anthropic'
+      const texto = PROVIDER === 'anthropic'
         ? (j.content ?? []).filter((b: { type: string }) => b.type === 'text').map((b: { text: string }) => b.text).join('').trim()
         : String(j.choices?.[0]?.message?.content ?? '').trim()
+      if (texto) return texto
+      lastErr = `respuesta sin texto (stop_reason=${j.stop_reason ?? j.choices?.[0]?.finish_reason}, bloques=${(j.content ?? []).map((b: { type: string }) => b.type).join(',')})`
+      if (j.stop_reason === 'refusal') break
+      continue
     }
     lastErr = `${res.status} ${(await res.text()).slice(0, 300)}`
     if (res.status === 429 || res.status >= 500) {
