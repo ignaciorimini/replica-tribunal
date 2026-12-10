@@ -1,15 +1,18 @@
-import { createClient } from '@supabase/supabase-js'
+import { useEffect, useState } from 'react'
+import { createClient, type Session } from '@supabase/supabase-js'
 
 const url = import.meta.env.VITE_SUPABASE_URL as string
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string
 
 export const supabase = createClient(url, key)
 
-/** Cada visitante usa una sesión anónima de Supabase. */
-export async function ensureSession() {
-  const { data } = await supabase.auth.getSession()
-  if (data.session) return data.session
-  const { data: signed, error } = await supabase.auth.signInAnonymously()
-  if (error) throw error
-  return signed.session!
+/** Sesión actual de Supabase Auth; undefined mientras carga. */
+export function useSesion() {
+  const [sesion, setSesion] = useState<Session | null | undefined>(undefined)
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => setSesion(data.session))
+    const { data } = supabase.auth.onAuthStateChange((_e, s) => setSesion(s))
+    return () => data.subscription.unsubscribe()
+  }, [])
+  return sesion
 }

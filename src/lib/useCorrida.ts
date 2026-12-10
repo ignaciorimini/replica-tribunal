@@ -71,9 +71,7 @@ export function useReproduccion(total: number, velocidadMs: number, clave: strin
   }
 }
 
-export const CASO = 'art-limpieza-muneca'
-
-export async function lanzarCorrida(corrida_id: string, indice = 0, lote_id: string | null = null, control = false) {
-  const { error } = await supabase.functions.invoke('juicio', { body: { corrida_id, indice, lote_id, control, caso_id: CASO } })
+export async function lanzarCorrida(caso_id: string, corrida_id: string, indice = 0, lote_id: string | null = null, control = false) {
+  const { error } = await supabase.functions.invoke('juicio', { body: { corrida_id, indice, lote_id, control, caso_id } })
   if (error) throw error
 }
